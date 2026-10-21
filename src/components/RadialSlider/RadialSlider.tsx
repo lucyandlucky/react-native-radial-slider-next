@@ -67,6 +67,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
     isHideCenterContent,
     isHideTailText,
     isHideButtons,
+    gestureArea,
     isHideLines,
     leftIconStyle,
     rightIconStyle,
@@ -161,10 +162,10 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
       ? -7
       : 4
     : 0;
-  const gestureHitAreaRadius = thumbRadius + 20;
   const thumbX = curPoint.x + circleXPosition;
   const sliderCenter = svgSize / 2;
-  const useFullSliderPanArea = isHideButtons;
+  const useFullSliderPanArea =
+    gestureArea === undefined ? isHideButtons : gestureArea === 'slider';
   const debugTouchConfig = resolveDebugTouchConfig(debugTouch);
   const debugOverlayEnabled = debugTouchConfig.overlay;
   const gestureTrailPoints = gestureTrail
@@ -219,6 +220,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
           <>
             {debugOverlayEnabled && (
               <Circle
+                pointerEvents="none"
                 cx={sliderCenter}
                 cy={sliderCenter}
                 r={radius}
@@ -231,6 +233,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
             )}
             {debugOverlayEnabled && gestureTrail.length > 1 && (
               <Polyline
+                pointerEvents="none"
                 points={gestureTrailPoints}
                 fill="none"
                 stroke="#ff3366"
@@ -264,22 +267,24 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
                 fill={thumbColor || thumbBorderColor}
                 stroke={thumbBorderColor}
                 strokeWidth={thumbBorderWidth}
-              />
-            )}
-            {debugOverlayEnabled && (
-              <Circle
-                cx={thumbX}
-                cy={curPoint.y}
-                r={gestureHitAreaRadius}
-                fill={isTouching ? '#ff4db8' : 'pink'}
-                fillOpacity={isTouching ? 0.5 : 0.35}
-                stroke={isTouching ? '#ff004d' : 'deeppink'}
-                strokeWidth={isTouching ? 2 : 1}
                 {...(useFullSliderPanArea ? {} : panResponder.panHandlers)}
               />
             )}
             {debugOverlayEnabled && (
               <Circle
+                pointerEvents="none"
+                cx={thumbX}
+                cy={curPoint.y}
+                r={thumbRadius + thumbBorderWidth / 2}
+                fill={isTouching ? '#ff4db8' : 'pink'}
+                fillOpacity={isTouching ? 0.5 : 0.35}
+                stroke={isTouching ? '#ff004d' : 'deeppink'}
+                strokeWidth={isTouching ? 2 : 1}
+              />
+            )}
+            {debugOverlayEnabled && (
+              <Circle
+                pointerEvents="none"
                 cx={thumbX}
                 cy={curPoint.y}
                 r={4}
@@ -290,6 +295,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
             )}
             {debugOverlayEnabled && (
               <Circle
+                pointerEvents="none"
                 cx={sliderCenter}
                 cy={sliderCenter}
                 r={3}
@@ -300,6 +306,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
             )}
             {debugOverlayEnabled && dragStartPoint && (
               <Circle
+                pointerEvents="none"
                 cx={dragStartPoint.x}
                 cy={dragStartPoint.y}
                 r={6}
@@ -311,6 +318,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
             )}
             {debugOverlayEnabled && currentTouchPoint && (
               <Circle
+                pointerEvents="none"
                 cx={currentTouchPoint.x}
                 cy={currentTouchPoint.y}
                 r={7}

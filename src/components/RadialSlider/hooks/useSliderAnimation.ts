@@ -29,7 +29,7 @@ interface SliderGestureState {
 }
 
 interface SliderGestureDebugSnapshot {
-  phase: 'idle' | 'grant' | 'move' | 'release' | 'disabled';
+  phase: 'idle' | 'grant' | 'move' | 'release' | 'terminate' | 'disabled';
   dx: number;
   dy: number;
   rawValue: number;
@@ -72,12 +72,16 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     onChange = () => {},
     max = 100,
     onComplete = () => {},
+    onDragStateChange,
     startAngle = 270,
     variant = 'default',
     debugTouch,
   } = props;
 
   const gestureRef = useRef<SliderGestureState | null>(null);
+  const draggingRef = useRef(false);
+  const onDragStateChangeRef = useRef(onDragStateChange);
+  onDragStateChangeRef.current = onDragStateChange;
   const { radianValue } = useRadialSlider(props);
   const prevValue = useRef(props.value > min ? props.value : min);
   const debugTouchConfig = resolveDebugTouchConfig(debugTouch);
@@ -146,6 +150,23 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     console.log(`[RadialSlider][${phase}]`, payload);
   };
 
+  const updateDragging = (dragging: boolean) => {
+    if (draggingRef.current === dragging) {
+      return;
+    }
+    draggingRef.current = dragging;
+    onDragStateChangeRef.current?.(dragging);
+  };
+
+  const shouldClaimGesture = () => {
+    if (disabled) {
+      return false;
+    }
+    // Lock a parent ScrollView during capture, before grant/value updates render.
+    updateDragging(true);
+    return true;
+  };
+
   useEffect(() => {
     if (max < props?.value) {
       setValue(max);
@@ -168,8 +189,17 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
   // A disabled slider or a changed range invalidates the active gesture.
   useEffect(() => {
     gestureRef.current = null;
+    updateDragging(false);
     setIsTouching(false);
   }, [min, max, disabled]);
+
+  useEffect(
+    () => () => {
+      gestureRef.current = null;
+      updateDragging(false);
+    },
+    []
+  );
 
   // useEffect(() => {
   //   onChange(value);
@@ -180,8 +210,10 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
   const handlePanResponderGrant = () => {
     if (disabled) {
       gestureRef.current = null;
+      updateDragging(false);
       return false;
     }
+    updateDragging(true);
     const moveStartValue = prevValue.current;
     const moveStartRadian = getRadianByValue(
       prevValue.current,
@@ -311,9 +343,10 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     onChange(prevValue.current);
   };
 
-  const handlePanResponderEnd = () => {
+  const handlePanResponderEnd = (terminated = false) => {
     const gesture = gestureRef.current;
     gestureRef.current = null;
+    updateDragging(false);
     if (debugOverlayEnabled) {
       setIsTouching(false);
     }
@@ -336,11 +369,12 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     if (debugOverlayEnabled) {
       setDebugSnapshot(prevState => ({
         ...prevState,
-        phase: 'release',
+        phase: terminated ? 'terminate' : 'release',
         resolvedValue: prevValue.current,
       }));
     }
-    logGestureDebug('release', {
+    logGestureDebug(terminated ? 'terminate' : 'release', {
+      at: Date.now(),
       value: prevValue.current,
       startPoint: dragStartPointRef.current,
       endPoint: currentTouchPointRef.current,
@@ -351,29 +385,34 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
 
   // Keep one responder throughout a drag, while using the latest props/callbacks.
   const handlersRef = useRef({
+    claim: shouldClaimGesture,
     grant: handlePanResponderGrant,
     move: handlePanResponderMove,
     end: handlePanResponderEnd,
+    reject: () => updateDragging(false),
   });
   handlersRef.current = {
+    claim: shouldClaimGesture,
     grant: handlePanResponderGrant,
     move: handlePanResponderMove,
     end: handlePanResponderEnd,
+    reject: () => updateDragging(false),
   };
 
   const panResponder = useRef<PanResponderInstance | null>(null);
   if (!panResponder.current) {
     panResponder.current = PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onStartShouldSetPanResponderCapture: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponderCapture: () => true,
+      onStartShouldSetPanResponder: () => handlersRef.current.claim(),
+      onStartShouldSetPanResponderCapture: () => handlersRef.current.claim(),
+      onMoveShouldSetPanResponder: () => handlersRef.current.claim(),
+      onMoveShouldSetPanResponderCapture: () => handlersRef.current.claim(),
+      onPanResponderReject: () => handlersRef.current.reject(),
       onPanResponderGrant: () => handlersRef.current.grant(),
       onPanResponderMove: (event, gestureState) =>
         handlersRef.current.move(event, gestureState),
       onPanResponderRelease: () => handlersRef.current.end(),
       onPanResponderTerminationRequest: () => false,
-      onPanResponderTerminate: () => handlersRef.current.end(),
+      onPanResponderTerminate: () => handlersRef.current.end(true),
       onShouldBlockNativeResponder: () => true,
     });
   }

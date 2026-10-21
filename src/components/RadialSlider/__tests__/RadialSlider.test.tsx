@@ -1,22 +1,103 @@
 //@ts-nocheck
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import { Circle } from 'react-native-svg';
 import RadialSlider from '../RadialSlider';
 
 jest.useFakeTimers();
 
 describe('RadialSlider component', () => {
-  it('renders a pink gesture hit area around the thumb', () => {
-    const { UNSAFE_getAllByType } = render(<RadialSlider />);
+  it.each([false, true])(
+    'only captures the visible knob in thumb mode with isHideButtons=%s',
+    isHideButtons => {
+      const onDragStateChange = jest.fn();
+      const { getByTestId, UNSAFE_getAllByType } = render(
+        <RadialSlider
+          isHideButtons={isHideButtons}
+          gestureArea="thumb"
+          thumbRadius={12}
+          onDragStateChange={onDragStateChange}
+        />
+      );
+      const gestureCircles = UNSAFE_getAllByType(Circle).filter(
+        circle => typeof circle.props.onResponderMove === 'function'
+      );
+
+      expect(getByTestId('slider-view').props.onResponderMove).toBeUndefined();
+      expect(gestureCircles).toHaveLength(1);
+      expect(gestureCircles[0].props.r).toBe(12);
+      expect(gestureCircles[0].props.fill).not.toBe('pink');
+      expect(onDragStateChange).not.toHaveBeenCalled();
+      act(() => {
+        expect(gestureCircles[0].props.onStartShouldSetResponder({})).toBe(
+          true
+        );
+      });
+      expect(onDragStateChange).toHaveBeenCalledWith(true);
+    }
+  );
+
+  it('does not expand the touch target when the debug overlay is enabled', () => {
+    const { UNSAFE_getAllByType } = render(
+      <RadialSlider
+        isHideButtons
+        gestureArea="thumb"
+        thumbRadius={12}
+        debugTouch={{ overlay: true }}
+      />
+    );
     const circles = UNSAFE_getAllByType(Circle);
-    const gestureCircle = circles.find(
+    const gestureCircles = circles.filter(
       circle => typeof circle.props.onResponderMove === 'function'
     );
 
-    expect(gestureCircle).toBeTruthy();
-    expect(gestureCircle.props.fill).toBe('pink');
-    expect(gestureCircle.props.fillOpacity).toBe(0.35);
+    expect(gestureCircles).toHaveLength(1);
+    expect(gestureCircles[0].props.r).toBe(12);
+    const overlay = circles.find(circle => circle.props.fill === 'pink');
+    expect(overlay.props.pointerEvents).toBe('none');
+    expect(overlay.props.onResponderMove).toBeUndefined();
+  });
+
+  it.each([
+    { isHideButtons: true },
+    { isHideButtons: false, gestureArea: 'slider' },
+  ])('captures the whole container in slider mode: %p', props => {
+    const { getByTestId } = render(<RadialSlider {...props} />);
+
+    expect(getByTestId('slider-view').props.onResponderMove).toEqual(
+      expect.any(Function)
+    );
+  });
+
+  it('does not lock scrolling when touching a disabled knob', () => {
+    const onDragStateChange = jest.fn();
+    const { UNSAFE_getAllByType } = render(
+      <RadialSlider
+        disabled
+        isHideButtons
+        gestureArea="thumb"
+        onDragStateChange={onDragStateChange}
+      />
+    );
+    const knob = UNSAFE_getAllByType(Circle).find(
+      circle => typeof circle.props.onResponderMove === 'function'
+    );
+
+    expect(knob.props.onStartShouldSetResponder({})).toBe(false);
+    expect(onDragStateChange).not.toHaveBeenCalled();
+  });
+
+  it('leaves the container available for scrolling when the knob is hidden', () => {
+    const { getByTestId, UNSAFE_queryAllByType } = render(
+      <RadialSlider isHideButtons isHideThumb gestureArea="thumb" />
+    );
+
+    expect(getByTestId('slider-view').props.onResponderMove).toBeUndefined();
+    expect(
+      UNSAFE_queryAllByType(Circle).filter(
+        circle => typeof circle.props.onResponderMove === 'function'
+      )
+    ).toHaveLength(0);
   });
 
   it('Match Snapshot', () => {

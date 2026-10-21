@@ -251,6 +251,7 @@ export default SpeedoMeterVariant;
 | lineTrackGap          | 0                                                                          | number         | Gap between lines and slider track                                                       | ✅           | ✅          |
 | linearGradient        | [ { offset: '0%', color:'#ffaca6' }, { offset: '100%', color: '#EA4800' }] | object         | Gradient color of selected track                                                         | ✅           | ✅          |
 | onComplete            | -                                                                          | function       | Callback function which defines what to do after completion                              | ✅           | ✅          |
+| onDragStateChange     | -                                                                          | function       | Receives `true` during gesture capture and `false` on release, cancellation or unmount     | ✅           | ❌          |
 | centerContentStyle    | {}                                                                         | object         | Center content style                                                                     | ✅           | ❌          |
 | titleStyle            | {}                                                                         | object         | Status title container style                                                             | ✅           | ❌          |
 | subTitleStyle         | {}                                                                         | object         | Status subtitle text style                                                               | ✅           | ❌          |
@@ -271,6 +272,7 @@ export default SpeedoMeterVariant;
 | isHideValue           | false                                                                      | boolean        | If true, value will be hidden                                                            | ✅           | ✅          |
 | isHideTailText        | false                                                                      | boolean        | If true, tail text will be hidden                                                        | ✅           | ✅          |
 | isHideButtons         | false                                                                      | boolean        | If true, buttons will be hidden                                                          | ✅           | ❌          |
+| gestureArea           | `isHideButtons ? 'slider' : 'thumb'`                                         | 'thumb' / 'slider' | Where dragging can start: the visible knob or the entire slider container              | ✅           | ❌          |
 | isHideLines           | false                                                                      | boolean        | If true,slider lines will be hidden                                                      | ✅           | ✅          |
 | isHideMarkerLine      | false                                                                      | boolean        | If true, marked lines will be hidden                                                     | ✅           | ✅          |
 | fixedMarker           | false                                                                      | boolean        | If true, marked value will be hidden                                                     | ✅           | ✅          |
@@ -291,6 +293,39 @@ export default SpeedoMeterVariant;
 | strokeLinecap         | butt                                                                       | string         | Line terminations, can be butt, line, or square                                          | ❌           | ✅          |
 
 ---
+
+### Inside a ScrollView
+
+Use `onDragStateChange` to lock the parent while dragging. Update the native scroll
+property before rendering the new state, so a direct vertical drag does not have
+to wait for the parent render. Set `gestureArea="thumb"` so touches in the center
+or outside the knob can scroll the page. Once a drag starts on the knob, it can
+continue even if the finger moves outside it. A disabled slider leaves scrolling
+available.
+
+```tsx
+const scrollRef = useRef<ScrollView>(null);
+const [scrollEnabled, setScrollEnabled] = useState(true);
+const [value, setValue] = useState(22);
+
+const onDragStateChange = useCallback((dragging: boolean) => {
+  const enabled = !dragging;
+  scrollRef.current?.setNativeProps({ scrollEnabled: enabled });
+  setScrollEnabled(enabled);
+}, []);
+
+return (
+  <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled}>
+    <RadialSlider
+      value={value}
+      isHideButtons
+      gestureArea="thumb"
+      onChange={setValue}
+      onDragStateChange={onDragStateChange}
+    />
+  </ScrollView>
+);
+```
 
 ## Example
 

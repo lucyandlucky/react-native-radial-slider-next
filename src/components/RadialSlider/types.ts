@@ -112,6 +112,7 @@ export type RadialSliderAnimationHookProps = {
   max?: number;
   onChange?: (v: number) => void;
   onComplete?: (v: number) => void;
+  onDragStateChange?: (dragging: boolean) => void;
   value: number;
   variant?: string;
   startAngle?: number;
@@ -246,6 +247,11 @@ export type RadialSliderProps = {
    */
   onComplete?: (v: number) => void;
   /**
+   * Called when the slider captures a gesture and when it releases or cancels it.
+   * Use this to disable a parent ScrollView for the duration of the gesture.
+   */
+  onDragStateChange?: (dragging: boolean) => void;
+  /**
    * Center content styling.
    */
   centerContentStyle?: StyleProp<ViewStyle>;
@@ -325,6 +331,12 @@ export type RadialSliderProps = {
    * If true, buttons will be hidden.
    */
   isHideButtons?: boolean;
+  /**
+   * Where a drag can start. `thumb` only captures the visible knob, while
+   * `slider` captures the entire slider container. When omitted, preserves
+   * the legacy behavior: `slider` if isHideButtons is true, otherwise `thumb`.
+   */
+  gestureArea?: 'thumb' | 'slider';
   /**
    * If true, lines will be hidden.
    */
@@ -438,6 +450,7 @@ export type SpeedoMeterProps = RadialSliderProps & {
   subTitleStyle?: never;
   disabled?: never;
   isHideButtons?: never;
+  gestureArea?: never;
   isHideThumb?: never;
   subTitle?: never;
   thumbColor?: never;

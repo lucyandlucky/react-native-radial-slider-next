@@ -12,7 +12,14 @@ type GestureCallback =
   | 'onPanResponderGrant'
   | 'onPanResponderMove'
   | 'onPanResponderRelease'
-  | 'onPanResponderTerminate';
+  | 'onPanResponderTerminate'
+  | 'onPanResponderReject';
+
+type ClaimCallback =
+  | 'onStartShouldSetPanResponder'
+  | 'onStartShouldSetPanResponderCapture'
+  | 'onMoveShouldSetPanResponder'
+  | 'onMoveShouldSetPanResponderCapture';
 
 let createResponder: jest.SpyInstance<
   ReturnType<typeof PanResponder.create>,
@@ -45,14 +52,15 @@ function renderSlider(
 
   const view = render(<Slider {...props} />);
 
-  const fire = (name: GestureCallback, dx = 0, dy = 0) => {
+  const fire = (name: GestureCallback | ClaimCallback, dx = 0, dy = 0) => {
     const index = createResponder.mock.results.findIndex(
       call => call.value === result.panResponder
     );
     const callback = createResponder.mock.calls[index][0][name];
+    let response: boolean | void;
 
     act(() => {
-      callback?.(
+      response = callback?.(
         {} as GestureResponderEvent,
         {
           dx,
@@ -60,6 +68,7 @@ function renderSlider(
         } as PanResponderGestureState
       );
     });
+    return response;
   };
 
   return {
@@ -71,12 +80,114 @@ function renderSlider(
       view.rerender(<Slider {...props} />);
     },
     grant: () => fire('onPanResponderGrant'),
+    claim: (name: ClaimCallback = 'onStartShouldSetPanResponderCapture') =>
+      fire(name),
     move: (dx: number) => fire('onPanResponderMove', dx),
     end: (name: GestureCallback = 'onPanResponderRelease') => fire(name),
+    unmount: view.unmount,
   };
 }
 
 describe('slider gesture lifecycle', () => {
+  it('locks scrolling during capture before grant and unlocks only once on release', () => {
+    const onDragStateChange = jest.fn();
+    const slider = renderSlider({ onDragStateChange });
+
+    expect(slider.claim()).toBe(true);
+    expect(onDragStateChange.mock.calls).toEqual([[true]]);
+    slider.claim('onStartShouldSetPanResponder');
+    slider.grant();
+    slider.rerender();
+    slider.claim('onMoveShouldSetPanResponderCapture');
+    slider.move(20);
+    expect(onDragStateChange.mock.calls).toEqual([[true]]);
+
+    slider.end();
+    slider.end();
+    expect(onDragStateChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('does not capture touches or lock scrolling while disabled', () => {
+    const onDragStateChange = jest.fn();
+    const slider = renderSlider({ disabled: true, onDragStateChange });
+
+    for (const name of [
+      'onStartShouldSetPanResponder',
+      'onStartShouldSetPanResponderCapture',
+      'onMoveShouldSetPanResponder',
+      'onMoveShouldSetPanResponderCapture',
+    ] as const) {
+      expect(slider.claim(name)).toBe(false);
+    }
+    slider.grant();
+    expect(onDragStateChange).not.toHaveBeenCalled();
+  });
+
+  it('unlocks scrolling if another responder rejects the capture request', () => {
+    const onDragStateChange = jest.fn();
+    const onComplete = jest.fn();
+    const slider = renderSlider({ onDragStateChange, onComplete });
+
+    slider.claim();
+    slider.end('onPanResponderReject');
+    slider.end();
+
+    expect(onDragStateChange.mock.calls).toEqual([[true], [false]]);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it.each(['onPanResponderRelease', 'onPanResponderTerminate'] as const)(
+    'uses the latest drag callback to unlock scrolling on %s',
+    endEvent => {
+      const firstOnDragStateChange = jest.fn();
+      const nextOnDragStateChange = jest.fn();
+      const slider = renderSlider({
+        onDragStateChange: firstOnDragStateChange,
+      });
+
+      slider.claim();
+      slider.grant();
+      slider.rerender({ onDragStateChange: nextOnDragStateChange });
+      slider.end(endEvent);
+      slider.unmount();
+
+      expect(firstOnDragStateChange.mock.calls).toEqual([[true]]);
+      expect(nextOnDragStateChange.mock.calls).toEqual([[false]]);
+    }
+  );
+
+  it('unlocks scrolling when disabled during a drag', () => {
+    const onDragStateChange = jest.fn();
+    const slider = renderSlider({ onDragStateChange });
+
+    slider.grant();
+    slider.rerender({ disabled: true });
+    slider.end();
+
+    expect(onDragStateChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('unlocks scrolling when the range changes during a drag', () => {
+    const onDragStateChange = jest.fn();
+    const slider = renderSlider({ onDragStateChange });
+
+    slider.grant();
+    slider.rerender({ max: 42 });
+    slider.end();
+
+    expect(onDragStateChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('unlocks scrolling when unmounted during a drag', () => {
+    const onDragStateChange = jest.fn();
+    const slider = renderSlider({ onDragStateChange });
+
+    slider.grant();
+    slider.unmount();
+
+    expect(onDragStateChange.mock.calls).toEqual([[true], [false]]);
+  });
+
   it('keeps a drag working after async enable and a parent render', () => {
     const onChange = jest.fn();
     const onComplete = jest.fn();
