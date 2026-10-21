@@ -3,6 +3,7 @@ import {
   GestureResponderEvent,
   PanResponder,
   PanResponderGestureState,
+  PanResponderInstance,
 } from 'react-native';
 import {
   cartesianToPolar,
@@ -19,6 +20,12 @@ import useRadialSlider from './useRadialSlider';
 interface StartCartesianProps {
   x: number;
   y: number;
+}
+
+interface SliderGestureState {
+  moveStartValue: number;
+  startCartesian: StartCartesianProps;
+  moveStartRadian: number;
 }
 
 interface SliderGestureDebugSnapshot {
@@ -70,9 +77,7 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     debugTouch,
   } = props;
 
-  let moveStartValue: number;
-  let startCartesian: StartCartesianProps;
-  let moveStartRadian: number;
+  const gestureRef = useRef<SliderGestureState | null>(null);
   const { radianValue } = useRadialSlider(props);
   const prevValue = useRef(props.value > min ? props.value : min);
   const debugTouchConfig = resolveDebugTouchConfig(debugTouch);
@@ -86,17 +91,20 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     props?.value < min ? min : props?.value > max ? max : props?.value
   );
   const [isTouching, setIsTouching] = useState(false);
-  const [dragStartPoint, setDragStartPoint] = useState<StartCartesianProps | null>(null);
-  const [currentTouchPoint, setCurrentTouchPoint] = useState<StartCartesianProps | null>(null);
+  const [dragStartPoint, setDragStartPoint] =
+    useState<StartCartesianProps | null>(null);
+  const [currentTouchPoint, setCurrentTouchPoint] =
+    useState<StartCartesianProps | null>(null);
   const [gestureTrail, setGestureTrail] = useState<StartCartesianProps[]>([]);
-  const [debugSnapshot, setDebugSnapshot] = useState<SliderGestureDebugSnapshot>({
-    phase: 'idle',
-    dx: 0,
-    dy: 0,
-    rawValue: prevValue.current,
-    resolvedValue: prevValue.current,
-    radian: 0,
-  });
+  const [debugSnapshot, setDebugSnapshot] =
+    useState<SliderGestureDebugSnapshot>({
+      phase: 'idle',
+      dx: 0,
+      dy: 0,
+      rawValue: prevValue.current,
+      resolvedValue: prevValue.current,
+      radian: 0,
+    });
 
   const syncDragStartPoint = (point: StartCartesianProps | null) => {
     dragStartPointRef.current = point;
@@ -157,6 +165,12 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props?.value]);
 
+  // A disabled slider or a changed range invalidates the active gesture.
+  useEffect(() => {
+    gestureRef.current = null;
+    setIsTouching(false);
+  }, [min, max, disabled]);
+
   // useEffect(() => {
   //   onChange(value);
   //   prevValue.current = value;
@@ -164,14 +178,18 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
   // }, [value]);
 
   const handlePanResponderGrant = () => {
-    moveStartValue = prevValue.current;
-    moveStartRadian = getRadianByValue(
+    if (disabled) {
+      gestureRef.current = null;
+      return false;
+    }
+    const moveStartValue = prevValue.current;
+    const moveStartRadian = getRadianByValue(
       prevValue.current,
       radianValue,
       max,
       min
     );
-    startCartesian = polarToCartesian(
+    const startCartesian = polarToCartesian(
       moveStartRadian,
       radius,
       sliderWidth,
@@ -180,6 +198,7 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
       startAngle,
       variant
     );
+    gestureRef.current = { moveStartValue, startCartesian, moveStartRadian };
     if (debugOverlayEnabled) {
       setIsTouching(true);
     }
@@ -210,6 +229,7 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     gestureState: PanResponderGestureState
   ) => {
     if (disabled) {
+      gestureRef.current = null;
       if (debugOverlayEnabled) {
         setDebugSnapshot(prevState => ({
           ...prevState,
@@ -222,6 +242,11 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
       });
       return;
     }
+    const gesture = gestureRef.current;
+    if (!gesture) {
+      return;
+    }
+    const { startCartesian, moveStartValue, moveStartRadian } = gesture;
     let { x, y } = startCartesian;
     x += gestureState.dx;
     y += gestureState.dy;
@@ -286,13 +311,9 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     onChange(prevValue.current);
   };
 
-  const onCompleteRef = useRef(onComplete);
-
-  useEffect(() => {
-    onCompleteRef.current = onComplete;
-  }, [onComplete]);
-
   const handlePanResponderEnd = () => {
+    const gesture = gestureRef.current;
+    gestureRef.current = null;
     if (debugOverlayEnabled) {
       setIsTouching(false);
     }
@@ -309,6 +330,9 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
       });
       return;
     }
+    if (!gesture) {
+      return;
+    }
     if (debugOverlayEnabled) {
       setDebugSnapshot(prevState => ({
         ...prevState,
@@ -322,38 +346,37 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
       endPoint: currentTouchPointRef.current,
       trailLength: gestureTrailRef.current.length,
     });
-    onCompleteRef.current(prevValue.current);
+    onComplete(prevValue.current);
   };
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onStartShouldSetPanResponderCapture: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponderCapture: () => true,
-      onPanResponderGrant: handlePanResponderGrant,
-      onPanResponderMove: handlePanResponderMove,
-      onPanResponderRelease: handlePanResponderEnd,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderTerminate: handlePanResponderEnd,
-      onShouldBlockNativeResponder: () => true,
-    })
-  );
+  // Keep one responder throughout a drag, while using the latest props/callbacks.
+  const handlersRef = useRef({
+    grant: handlePanResponderGrant,
+    move: handlePanResponderMove,
+    end: handlePanResponderEnd,
+  });
+  handlersRef.current = {
+    grant: handlePanResponderGrant,
+    move: handlePanResponderMove,
+    end: handlePanResponderEnd,
+  };
 
-  useEffect(() => {
+  const panResponder = useRef<PanResponderInstance | null>(null);
+  if (!panResponder.current) {
     panResponder.current = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onStartShouldSetPanResponderCapture: () => true,
       onMoveShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponderCapture: () => true,
-      onPanResponderGrant: handlePanResponderGrant,
-      onPanResponderMove: handlePanResponderMove,
-      onPanResponderRelease: handlePanResponderEnd,
+      onPanResponderGrant: () => handlersRef.current.grant(),
+      onPanResponderMove: (event, gestureState) =>
+        handlersRef.current.move(event, gestureState),
+      onPanResponderRelease: () => handlersRef.current.end(),
       onPanResponderTerminationRequest: () => false,
-      onPanResponderTerminate: handlePanResponderEnd,
+      onPanResponderTerminate: () => handlersRef.current.end(),
       onShouldBlockNativeResponder: () => true,
     });
-  }, [min, max, disabled]);
+  }
 
   const currentRadian = getCurrentRadian(value, radianValue, max, min);
 
