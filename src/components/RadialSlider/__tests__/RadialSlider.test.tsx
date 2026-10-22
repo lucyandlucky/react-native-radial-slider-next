@@ -3,6 +3,8 @@ import React from 'react';
 import { act, render } from '@testing-library/react-native';
 import { Circle } from 'react-native-svg';
 import RadialSlider from '../RadialSlider';
+import ButtonContent from '../ButtonContent';
+import CenterContent from '../CenterContent';
 
 jest.useFakeTimers();
 
@@ -103,5 +105,28 @@ describe('RadialSlider component', () => {
   it('Match Snapshot', () => {
     const { toJSON } = render(<RadialSlider />);
     expect(toJSON()).toMatchSnapshot();
+  });
+
+  it('does not schedule button repeat timers while idle', () => {
+    jest.clearAllTimers();
+    render(<RadialSlider isHideButtons />);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('continues repeating a held button and stops on release', () => {
+    jest.clearAllTimers();
+    const view = render(<RadialSlider min={7} max={37} value={22} />);
+    const rightButton = () => view.UNSAFE_getAllByType(ButtonContent)[1];
+
+    act(() => rightButton().props.onLongPress());
+    act(() => jest.advanceTimersByTime(100));
+    expect(view.UNSAFE_getByType(CenterContent).props.value).toBe(23);
+    act(() => jest.advanceTimersByTime(100));
+    expect(view.UNSAFE_getByType(CenterContent).props.value).toBe(24);
+
+    act(() => rightButton().props.onPressOut());
+    expect(jest.getTimerCount()).toBe(0);
+    act(() => jest.advanceTimersByTime(500));
+    expect(view.UNSAFE_getByType(CenterContent).props.value).toBe(24);
   });
 });

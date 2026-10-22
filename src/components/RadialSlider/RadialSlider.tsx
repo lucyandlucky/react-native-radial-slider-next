@@ -102,6 +102,9 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
   } = useRadialSlider(props);
 
   useEffect(() => {
+    if (!isStart) {
+      return;
+    }
     //check max value length
     const maxLength = max?.toString()?.length;
 

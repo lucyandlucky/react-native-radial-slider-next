@@ -51,7 +51,7 @@ export type CenterContentProps = {
   unitValueContentStyle?: StyleProp<ViewStyle>;
 };
 
-export type LineContentProps = {
+export type LineContentProps = RadialSliderHookProps & {
   radius?: number;
   linearGradient?: { offset: string; color: string }[];
   thumbBorderWidth?: number;

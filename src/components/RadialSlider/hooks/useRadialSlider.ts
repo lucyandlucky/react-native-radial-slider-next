@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import type { View } from 'react-native';
 import {
   createRange,
   getExtraSize,
@@ -55,12 +56,15 @@ const useRadialSlider = (props: RadialSliderHookProps) => {
 
   const lineCount = (360 - angle * 2 + addRadialCircleCount) as number;
 
-  const lines = createRange(min, lineCount + min, 1);
+  const lines = useMemo(
+    () => createRange(min, lineCount + min, 1),
+    [min, lineCount]
+  );
 
   const svgSize =
     radius * 2 + getExtraSize(sliderWidth, thumbRadius, thumbBorderWidth);
 
-  const containerRef = React.createRef();
+  const containerRef = useRef<View>(null);
 
   const lineHeight =
     getExtraSize(sliderWidth, thumbRadius, thumbBorderWidth) / 2 +
@@ -68,24 +72,48 @@ const useRadialSlider = (props: RadialSliderHookProps) => {
 
   const startRadian = 2 * Math.PI - radianValue;
 
-  const startPoint = polarToCartesian(
-    startRadian,
-    radius,
-    sliderWidth,
-    thumbRadius,
-    thumbBorderWidth,
-    startAngle,
-    variant
+  const startPoint = useMemo(
+    () =>
+      polarToCartesian(
+        startRadian,
+        radius,
+        sliderWidth,
+        thumbRadius,
+        thumbBorderWidth,
+        startAngle,
+        variant
+      ),
+    [
+      startRadian,
+      radius,
+      sliderWidth,
+      thumbRadius,
+      thumbBorderWidth,
+      startAngle,
+      variant,
+    ]
   );
 
-  const endPoint = polarToCartesian(
-    radianValue,
-    radius,
-    sliderWidth,
-    thumbRadius,
-    thumbBorderWidth,
-    startAngle,
-    variant
+  const endPoint = useMemo(
+    () =>
+      polarToCartesian(
+        radianValue,
+        radius,
+        sliderWidth,
+        thumbRadius,
+        thumbBorderWidth,
+        startAngle,
+        variant
+      ),
+    [
+      radianValue,
+      radius,
+      sliderWidth,
+      thumbRadius,
+      thumbBorderWidth,
+      startAngle,
+      variant,
+    ]
   );
 
   const marks = useMemo(() => {

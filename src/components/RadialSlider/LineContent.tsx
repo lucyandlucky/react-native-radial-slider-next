@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import type { LineContentProps } from './types';
 import { G, Line } from 'react-native-svg';
 import { useRadialSlider } from './hooks';
 import { Colors } from '../../theme';
 
 const LineContent = (props: LineContentProps) => {
-  const [markerPositionValues, setMarkerPositionValues] = useState([]);
   const {
     radius = 100,
     thumbBorderWidth = 5,
@@ -35,98 +34,110 @@ const LineContent = (props: LineContentProps) => {
     isSpeedoMeterVariant,
   } = useRadialSlider(props);
 
-  const markerInnerValue = Math.round((max / markerValueInterval) as number);
-
-  useEffect(() => {
-    const arr: any = [];
-    for (let i = 0; i < marks.length; i = i + markerInnerValue) {
-      arr.push(marks[i].value);
-    }
-    setMarkerPositionValues(arr);
-  }, [markerInnerValue, marks, max]);
-
-  return (
-    <G>
-      {lines.map((_value, index) => {
-        const getMarketIndex = () => {
-          return markerPositionValues.map((val: number) => {
-            return Math.floor(
-              ((((val - min) * 100) / (max - min)) * lineCount) / 100
-            );
-          });
-        };
-
-        const markIndex = Math.floor(
-          (((((!fixedMarker ? (markerValue as number) : (value as number)) -
-            min) *
-            100) /
-            (max - min)) *
-            lineCount) /
-            100
-        );
-
-        const isMarkerLine = getMarketIndex()?.includes(index);
-
-        const isSpeedoMarker = !isMarkerVariant ? 0 : isMarkerLine ? -10 : 0;
-
-        const isSpeedoMeterMarkerLine =
-          isRadialCircleVariant || isRadialSliderVariant || isSpeedoMeterVariant
-            ? false
-            : isMarkerLine;
-
-        // Calculate the slider point adjustment based on the provided start point
-        // The values -4 and -2 are used for fine-tuning the adjustment
-        // -4 accounts for a base adjustment, and -2 is a multiplier applied to the start point
-        const sliderPointAdjustment = -4 - 2 * (props?.startAngle || 0);
-
-        // Adjust the slider start point based on variant type or use a default value (86)
-        const adjustedSliderStartPoint =
-          isRadialCircleVariant && props?.startAngle != null
-            ? props.startAngle + sliderPointAdjustment
-            : 86;
-
-        const radialCircleLineRotation = isRadialCircleVariant
-          ? adjustedSliderStartPoint
-          : 90;
-
-        const lineStartPosition = radius + lineHeight + lineTrackGap;
-        const markerLineStartPosition =
-          radius + markerLineSize + lineTrackGap;
-        const lineEndPosition = lineLength
-          ? lineStartPosition - lineLength
-          : radius + lineHeight / 2 + isSpeedoMarker + lineTrackGap;
-
-        return (
-          <G key={index.toString()}>
-            {(index % lineSpace === 0 ||
-              index === markIndex ||
-              isSpeedoMeterMarkerLine) && (
-              <G
-                transform={`translate(${
-                  radius + (lineHeight - thumbBorderWidth)
-                }, ${radius + (lineHeight - thumbBorderWidth)})`}>
-                <Line
-                  x1={
-                    index === markIndex && !isHideMarkerLine
-                      ? markerLineStartPosition
-                      : lineStartPosition
-                  }
-                  x2={lineEndPosition}
-                  transform={`rotate(${
-                    index + radialCircleLineRotation + angle
-                  })`}
-                  strokeWidth={3}
-                  stroke={lineColor}
-                  fill="none"
-                  strokeLinecap="round"
-                />
-              </G>
-            )}
-          </G>
-        );
-      })}
-    </G>
+  const hasMarkerTicks = !(
+    isRadialCircleVariant ||
+    isRadialSliderVariant ||
+    isSpeedoMeterVariant
   );
+
+  // Marker positions are derived from props; no post-mount state update is needed.
+  const markerIndices = useMemo(() => {
+    const indices = new Set<number>();
+    if (!hasMarkerTicks) {
+      return indices;
+    }
+
+    // Small ranges must still advance by at least one mark.
+    const markerStep = Math.max(1, Math.round(max / markerValueInterval));
+    for (let i = 0; i < marks.length; i += markerStep) {
+      indices.add(
+        Math.floor(
+          ((((marks[i].value - min) * 100) / (max - min)) * lineCount) / 100
+        )
+      );
+    }
+    return indices;
+  }, [hasMarkerTicks, lineCount, marks, max, min, markerValueInterval]);
+
+  const markIndex = Math.floor(
+    (((((!fixedMarker ? (markerValue as number) : (value as number)) - min) *
+      100) /
+      (max - min)) *
+      lineCount) /
+      100
+  );
+
+  const sliderPointAdjustment = -4 - 2 * (props.startAngle || 0);
+  const adjustedSliderStartPoint =
+    isRadialCircleVariant && props.startAngle != null
+      ? props.startAngle + sliderPointAdjustment
+      : 86;
+  const lineRotation = isRadialCircleVariant ? adjustedSliderStartPoint : 90;
+  const lineStartPosition = radius + lineHeight + lineTrackGap;
+  const markerLineStartPosition = radius + markerLineSize + lineTrackGap;
+  const defaultLineEndPosition = radius + lineHeight / 2;
+  const lineCenter = radius + (lineHeight - thumbBorderWidth);
+
+  // Reuse the static tick subtree while the thumb, callbacks or children change.
+  return useMemo(() => {
+    const visibleLines: React.ReactElement[] = [];
+    for (let index = 0; index < lines.length; index++) {
+      const isMarkerLine = markerIndices.has(index);
+      if (
+        index % lineSpace !== 0 &&
+        index !== markIndex &&
+        !(hasMarkerTicks && isMarkerLine)
+      ) {
+        continue;
+      }
+
+      const isSpeedoMarker = isMarkerVariant && isMarkerLine ? -10 : 0;
+      const lineEndPosition = lineLength
+        ? lineStartPosition - lineLength
+        : defaultLineEndPosition + isSpeedoMarker + lineTrackGap;
+
+      visibleLines.push(
+        <Line
+          key={index}
+          x1={
+            index === markIndex && !isHideMarkerLine
+              ? markerLineStartPosition
+              : lineStartPosition
+          }
+          x2={lineEndPosition}
+          transform={`rotate(${index + lineRotation + angle})`}
+          strokeWidth={3}
+          stroke={lineColor}
+          fill="none"
+          strokeLinecap="round"
+        />
+      );
+    }
+
+    // All ticks share this translation; empty per-degree SVG groups are omitted.
+    return (
+      <G transform={`translate(${lineCenter}, ${lineCenter})`}>
+        {visibleLines}
+      </G>
+    );
+  }, [
+    angle,
+    defaultLineEndPosition,
+    hasMarkerTicks,
+    isHideMarkerLine,
+    isMarkerVariant,
+    lineCenter,
+    lineColor,
+    lineLength,
+    lineRotation,
+    lines,
+    lineSpace,
+    lineStartPosition,
+    lineTrackGap,
+    markIndex,
+    markerIndices,
+    markerLineStartPosition,
+  ]);
 };
 
 export default LineContent;
