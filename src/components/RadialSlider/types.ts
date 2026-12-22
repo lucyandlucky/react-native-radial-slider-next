@@ -338,6 +338,10 @@ export type RadialSliderProps = {
    */
   gestureArea?: 'thumb' | 'slider';
   /**
+   * Allow tapping the slider track to select the nearest value for the step.
+   */
+  tapToSeek?: boolean;
+  /**
    * If true, lines will be hidden.
    */
   isHideLines?: boolean;
@@ -451,6 +455,7 @@ export type SpeedoMeterProps = RadialSliderProps & {
   disabled?: never;
   isHideButtons?: never;
   gestureArea?: never;
+  tapToSeek?: never;
   isHideThumb?: never;
   subTitle?: never;
   thumbColor?: never;

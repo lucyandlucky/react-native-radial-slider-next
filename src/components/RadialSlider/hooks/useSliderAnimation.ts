@@ -26,6 +26,8 @@ interface SliderGestureState {
   moveStartValue: number;
   startCartesian: StartCartesianProps;
   moveStartRadian: number;
+  tapValue?: number;
+  hasDragged?: boolean;
 }
 
 interface SliderGestureDebugSnapshot {
@@ -38,6 +40,7 @@ interface SliderGestureDebugSnapshot {
 }
 
 const MAX_GESTURE_TRAIL_POINTS = 24;
+const TAP_MOVEMENT_THRESHOLD = 6;
 
 const resolveDebugTouchConfig = (debugTouch?: RadialSliderDebugTouchConfig) => {
   if (debugTouch === true) {
@@ -278,6 +281,14 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     if (!gesture) {
       return;
     }
+    if (gesture.tapValue !== undefined && !gesture.hasDragged) {
+      if (
+        Math.hypot(gestureState.dx, gestureState.dy) < TAP_MOVEMENT_THRESHOLD
+      ) {
+        return;
+      }
+      gesture.hasDragged = true;
+    }
     const { startCartesian, moveStartValue, moveStartRadian } = gesture;
     let { x, y } = startCartesian;
     x += gestureState.dx;
@@ -308,16 +319,13 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     }
     nValue = Math.max(min, Math.min(max, nValue));
 
-    setValue((prevState: number) => {
-      const roundedValue = parseFloat(nValue.toFixed(1));
-      prevValue.current =
-        Math.abs(roundedValue - prevState) > diff / 4
-          ? prevState
-          : roundedValue;
-      return Math.abs(roundedValue - prevState) > diff / 4
-        ? prevState
+    const roundedValue = parseFloat(nValue.toFixed(1));
+    const nextValue =
+      Math.abs(roundedValue - prevValue.current) > diff / 4
+        ? prevValue.current
         : roundedValue;
-    });
+    prevValue.current = nextValue;
+    setValue(nextValue);
 
     syncCurrentTouchPoint(touchPoint);
     appendGestureTrail(touchPoint);
@@ -327,7 +335,7 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
         dx: gestureState.dx,
         dy: gestureState.dy,
         rawValue: parseFloat(nValue.toFixed(1)),
-        resolvedValue: prevValue.current,
+        resolvedValue: nextValue,
         radian,
       });
     }
@@ -335,12 +343,50 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
       dx: Number(gestureState.dx.toFixed(2)),
       dy: Number(gestureState.dy.toFixed(2)),
       rawValue: parseFloat(nValue.toFixed(1)),
-      resolvedValue: prevValue.current,
+      resolvedValue: nextValue,
       touchPoint,
       startPoint: dragStartPointRef.current,
       radian: Number(radian.toFixed(4)),
     });
-    onChange(prevValue.current);
+    onChange(nextValue);
+  };
+
+  const seekToValue = (nextValue: number) => {
+    if (disabled || nextValue < min || nextValue > max) {
+      return;
+    }
+    const changed = nextValue !== prevValue.current;
+    prevValue.current = nextValue;
+    setValue(nextValue);
+    if (changed) {
+      onChange(nextValue);
+    }
+
+    const radian = getRadianByValue(nextValue, radianValue, max, min);
+    const point = polarToCartesian(
+      radian,
+      radius,
+      sliderWidth,
+      thumbRadius,
+      thumbBorderWidth,
+      startAngle,
+      variant
+    );
+    syncDragStartPoint(point);
+    syncCurrentTouchPoint(point);
+    syncGestureTrail([point]);
+    if (debugOverlayEnabled) {
+      setDebugSnapshot({
+        phase: 'release',
+        dx: 0,
+        dy: 0,
+        rawValue: nextValue,
+        resolvedValue: nextValue,
+        radian,
+      });
+    }
+    logGestureDebug('release', { tap: true, value: nextValue, radian });
+    onComplete(nextValue);
   };
 
   const handlePanResponderEnd = (terminated = false) => {
@@ -366,6 +412,10 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     if (!gesture) {
       return;
     }
+    if (gesture.tapValue !== undefined && !gesture.hasDragged && !terminated) {
+      seekToValue(gesture.tapValue);
+      return;
+    }
     if (debugOverlayEnabled) {
       setDebugSnapshot(prevState => ({
         ...prevState,
@@ -380,6 +430,9 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
       endPoint: currentTouchPointRef.current,
       trailLength: gestureTrailRef.current.length,
     });
+    if (gesture.tapValue !== undefined && !gesture.hasDragged) {
+      return;
+    }
     onComplete(prevValue.current);
   };
 
@@ -417,6 +470,18 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
     });
   }
 
+  const panHandlers = panResponder.current.panHandlers;
+  const getTapPanHandlers = (tapValue: number) => ({
+    ...panHandlers,
+    onResponderGrant: (event: GestureResponderEvent) => {
+      const result = panHandlers.onResponderGrant?.(event);
+      if (gestureRef.current) {
+        gestureRef.current.tapValue = tapValue;
+      }
+      return result;
+    },
+  });
+
   const currentRadian = getCurrentRadian(value, radianValue, max, min);
 
   const curPoint = polarToCartesian(
@@ -431,6 +496,8 @@ const useSliderAnimation = (props: RadialSliderAnimationHookProps) => {
 
   return {
     panResponder: panResponder.current,
+    getTapPanHandlers,
+    seekToValue,
     prevValue,
     value,
     setValue,

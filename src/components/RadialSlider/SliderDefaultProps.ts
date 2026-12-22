@@ -36,6 +36,7 @@ export const defaultProps = {
   isHideValue: false,
   isHideTailText: false,
   isHideButtons: false,
+  tapToSeek: false,
   isHideLines: false,
   isHideMarkerLine: false,
   isHideCenterContent: false,

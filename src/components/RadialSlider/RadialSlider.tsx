@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Svg, {
   Path,
   Defs,
@@ -6,6 +6,7 @@ import Svg, {
   Stop,
   Circle,
   Polyline,
+  Text as SvgText,
   NumberProp,
 } from 'react-native-svg';
 import { View, Platform, StyleSheet, Text } from 'react-native';
@@ -18,6 +19,9 @@ import ButtonContent from './ButtonContent';
 import CenterContent from './CenterContent';
 import TailText from './TailText';
 import LineContent from './LineContent';
+import { getTapRegions } from './tapRegions';
+
+const TAP_HIT_PADDING = 8;
 
 const resolveDebugTouchConfig = (debugTouch?: RadialSliderDebugTouchConfig) => {
   if (debugTouch === true) {
@@ -68,7 +72,9 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
     isHideTailText,
     isHideButtons,
     gestureArea,
+    tapToSeek,
     isHideLines,
+    lineTrackGap,
     leftIconStyle,
     rightIconStyle,
     stroke,
@@ -78,6 +84,8 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
 
   const {
     panResponder,
+    getTapPanHandlers,
+    seekToValue,
     value,
     setValue,
     curPoint,
@@ -92,6 +100,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
 
   const {
     svgSize,
+    lineHeight,
     containerRef,
     startPoint,
     endPoint,
@@ -167,16 +176,98 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
     : 0;
   const thumbX = curPoint.x + circleXPosition;
   const sliderCenter = svgSize / 2;
+  const svgWidth =
+    svgSize + markerLineSize / 2 - (Platform.OS === 'web' ? 20 : 0);
+  const svgHeight = svgSize + markerLineSize / 2;
+  const viewBoxSize = svgSize + markerLineSize;
   const useFullSliderPanArea =
     gestureArea === undefined ? isHideButtons : gestureArea === 'slider';
   const debugTouchConfig = resolveDebugTouchConfig(debugTouch);
   const debugOverlayEnabled = debugTouchConfig.overlay;
+  const startAngle = props.startAngle ?? 270;
+  const variant = props.variant;
+  const trackExtent =
+    Math.max(sliderWidth, unselectedSliderWidth ?? sliderWidth) / 2;
+  const thumbExtent = isHideThumb ? 0 : thumbRadius + thumbBorderWidth / 2;
+  const tickExtent = isHideLines ? 0 : lineHeight + lineTrackGap;
+  const innerRadius = Math.max(
+    radius / 2,
+    radius - Math.max(trackExtent, thumbExtent) - TAP_HIT_PADDING
+  );
+  const outerRadius = Math.min(
+    (sliderCenter * viewBoxSize) / Math.max(svgWidth, svgHeight),
+    radius + Math.max(trackExtent, thumbExtent, tickExtent) + TAP_HIT_PADDING
+  );
+  const tapRegions = useMemo(() => {
+    if (!tapToSeek || isHideSlider) {
+      return [];
+    }
+    return getTapRegions({
+      min,
+      max,
+      step,
+      radius,
+      sliderWidth,
+      thumbRadius,
+      thumbBorderWidth,
+      openingRadian: radianValue,
+      startAngle,
+      variant,
+      innerRadius,
+      outerRadius,
+    });
+  }, [
+    tapToSeek,
+    isHideSlider,
+    min,
+    max,
+    step,
+    radius,
+    sliderWidth,
+    thumbRadius,
+    thumbBorderWidth,
+    radianValue,
+    startAngle,
+    variant,
+    innerRadius,
+    outerRadius,
+  ]);
+  const hasTapRegions = tapRegions.length > 0;
+  const captureContainer = useFullSliderPanArea && !tapToSeek;
+  const tapRegionPaths = tapRegions.map(region => (
+    <Path
+      key={region.value}
+      testID={`slider-tap-region-${region.value}`}
+      d={region.path}
+      fill="transparent"
+      {...(useFullSliderPanArea
+        ? getTapPanHandlers(region.value)
+        : { disabled, onPress: () => seekToValue(region.value) })}
+    />
+  ));
+  const thumb = !isHideThumb && (
+    <Circle
+      cx={thumbX}
+      cy={curPoint.y}
+      r={thumbRadius}
+      fill={thumbColor || thumbBorderColor}
+      stroke={thumbBorderColor}
+      strokeWidth={thumbBorderWidth}
+      {...(captureContainer ? {} : panResponder.panHandlers)}
+    />
+  );
   const gestureTrailPoints = gestureTrail
     .map(point => `${point.x},${point.y}`)
     .join(' ');
   const debugPanelLines = [
     `touch: ${isTouching ? 'YES' : 'NO'}`,
-    `capture: ${useFullSliderPanArea ? 'full-slider' : 'thumb-only'}`,
+    `capture: ${
+      hasTapRegions
+        ? 'tap-regions'
+        : captureContainer
+        ? 'full-slider'
+        : 'thumb-only'
+    }`,
     `phase: ${debugSnapshot.phase}`,
     `value: ${value}`,
     `resolved: ${debugSnapshot.resolvedValue}`,
@@ -193,14 +284,14 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
       onLayout={onLayout}
       ref={containerRef as any}
       style={[styles.container, style, { width: svgSize, height: svgSize }]}
-      {...(useFullSliderPanArea ? panResponder.panHandlers : {})}
+      {...(captureContainer ? panResponder.panHandlers : {})}
       testID="slider-view">
       <Svg
-        width={svgSize + markerLineSize / 2 - (Platform.OS === 'web' ? 20 : 0)}
-        height={svgSize + markerLineSize / 2}
-        viewBox={`-${markerLineSize / 2} -${markerLineSize / 2} ${
-          svgSize + markerLineSize
-        } ${svgSize + markerLineSize}`}
+        width={svgWidth}
+        height={svgHeight}
+        viewBox={`-${markerLineSize / 2} -${
+          markerLineSize / 2
+        } ${viewBoxSize} ${viewBoxSize}`}
         preserveAspectRatio="none">
         <Defs>
           <LinearGradient x1="0%" y1="100%" x2="100%" y2="0%" id="gradient">
@@ -245,6 +336,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
               />
             )}
             <Path
+              pointerEvents={hasTapRegions ? 'none' : undefined}
               strokeWidth={unselectedSliderWidth ?? sliderWidth}
               stroke={sliderTrackColor}
               fill="none"
@@ -254,6 +346,7 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
               },1,${endPoint.x},${endPoint.y}`}
             />
             <Path
+              pointerEvents={hasTapRegions ? 'none' : undefined}
               strokeWidth={sliderWidth}
               stroke="url(#gradient)"
               fill="none"
@@ -262,17 +355,31 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
                 startRadian - currentRadian >= Math.PI ? '1' : '0'
               },1,${curPoint.x},${curPoint.y}`}
             />
-            {!isHideThumb && (
-              <Circle
-                cx={thumbX}
-                cy={curPoint.y}
-                r={thumbRadius}
-                fill={thumbColor || thumbBorderColor}
-                stroke={thumbBorderColor}
-                strokeWidth={thumbBorderWidth}
-                {...(useFullSliderPanArea ? {} : panResponder.panHandlers)}
-              />
-            )}
+            {(!hasTapRegions || useFullSliderPanArea) && thumb}
+            {debugOverlayEnabled &&
+              tapRegions.map((region, index) => (
+                <React.Fragment key={`debug-tap-region-${region.value}`}>
+                  <Path
+                    d={region.path}
+                    fill={index % 2 === 0 ? '#0284C7' : '#10B981'}
+                    fillOpacity={0.25}
+                    stroke="#087A9E"
+                    strokeWidth={0.8}
+                    pointerEvents="none"
+                  />
+                  <SvgText
+                    x={region.labelPoint.x}
+                    y={region.labelPoint.y}
+                    fill="#075985"
+                    fontSize={9}
+                    fontWeight="bold"
+                    textAnchor="middle"
+                    alignmentBaseline="middle"
+                    pointerEvents="none">
+                    {region.value}
+                  </SvgText>
+                </React.Fragment>
+              ))}
             {debugOverlayEnabled && (
               <Circle
                 pointerEvents="none"
@@ -331,6 +438,9 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
                 strokeWidth={2}
               />
             )}
+            {/* Keep the interactive regions above the SVG debug labels and strokes. */}
+            {tapRegionPaths}
+            {hasTapRegions && !useFullSliderPanArea && thumb}
           </>
         )}
       </Svg>
@@ -339,7 +449,9 @@ const RadialSlider = (props: RadialSliderProps & typeof defaultProps) => {
           pointerEvents="none"
           style={{
             position: 'absolute',
-            top: 8,
+            ...(hasTapRegions
+              ? { bottom: '100%', marginBottom: 8 }
+              : { top: 8 }),
             left: 8,
             paddingHorizontal: 8,
             paddingVertical: 6,
